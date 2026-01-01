@@ -1,4 +1,5 @@
-import { db } from "./db";
+// `db` is imported conditionally below when a real Postgres DATABASE_URL is provided.
+let db: any = undefined;
 import {
   users, tickets, events, tasks, revenue,
   type InsertUser, type UpdateUserRequest,
@@ -151,4 +152,131 @@ export class DatabaseStorage implements IStorage {
   }
 }
 
-export const storage = new DatabaseStorage();
+// In-memory fallback storage for development when DATABASE_URL is not set
+class InMemoryStorage implements IStorage {
+  private _users: any[] = [];
+  private _tickets: any[] = [];
+  private _events: any[] = [];
+  private _tasks: any[] = [];
+  private idCounters = { users: 1, tickets: 1, events: 1, tasks: 1 };
+
+  // Users
+  async getUsers(page = 1, limit = 10) {
+    const offset = (page - 1) * limit;
+    const data = this._users.slice(offset, offset + limit);
+    return { data, total: this._users.length };
+  }
+
+  async getUser(id: number) {
+    return this._users.find((u) => u.id === id);
+  }
+
+  async createUser(user: any) {
+    const newUser = { id: this.idCounters.users++, ...user };
+    this._users.unshift(newUser);
+    return newUser;
+  }
+
+  async updateUser(id: number, updates: any) {
+    const idx = this._users.findIndex((u) => u.id === id);
+    if (idx === -1) throw new Error("User not found");
+    this._users[idx] = { ...this._users[idx], ...updates };
+    return this._users[idx];
+  }
+
+  async deleteUser(id: number) {
+    this._users = this._users.filter((u) => u.id !== id);
+  }
+
+  // Tickets
+  async getTickets() {
+    return this._tickets.slice().sort((a, b) => +new Date(b.showtime) - +new Date(a.showtime));
+  }
+
+  async createTicket(ticket: any) {
+    const newTicket = { id: this.idCounters.tickets++, ...ticket };
+    this._tickets.push(newTicket);
+    return newTicket;
+  }
+
+  async updateTicket(id: number, updates: any) {
+    const idx = this._tickets.findIndex((t) => t.id === id);
+    if (idx === -1) throw new Error("Ticket not found");
+    this._tickets[idx] = { ...this._tickets[idx], ...updates };
+    return this._tickets[idx];
+  }
+
+  async deleteTicket(id: number) {
+    this._tickets = this._tickets.filter((t) => t.id !== id);
+  }
+
+  // Events
+  async getEvents() {
+    return this._events;
+  }
+
+  async createEvent(event: any) {
+    const newEvent = { id: this.idCounters.events++, ...event };
+    this._events.push(newEvent);
+    return newEvent;
+  }
+
+  async updateEvent(id: number, updates: any) {
+    const idx = this._events.findIndex((e) => e.id === id);
+    if (idx === -1) throw new Error("Event not found");
+    this._events[idx] = { ...this._events[idx], ...updates };
+    return this._events[idx];
+  }
+
+  async deleteEvent(id: number) {
+    this._events = this._events.filter((e) => e.id !== id);
+  }
+
+  // Tasks
+  async getTasks() {
+    return this._tasks.sort((a, b) => (a.order || 0) - (b.order || 0));
+  }
+
+  async createTask(task: any) {
+    const newTask = { id: this.idCounters.tasks++, ...task };
+    this._tasks.push(newTask);
+    return newTask;
+  }
+
+  async updateTask(id: number, updates: any) {
+    const idx = this._tasks.findIndex((t) => t.id === id);
+    if (idx === -1) throw new Error("Task not found");
+    this._tasks[idx] = { ...this._tasks[idx], ...updates };
+    return this._tasks[idx];
+  }
+
+  async deleteTask(id: number) {
+    this._tasks = this._tasks.filter((t) => t.id !== id);
+  }
+
+  // Stats
+  async getRevenueStats() {
+    return [];
+  }
+
+  async getDashboardStats() {
+    return {
+      totalUsers: this._users.length,
+      totalRevenue: this._tickets.reduce((sum, t) => sum + Number(t.price || 0), 0),
+      activeTickets: this._tickets.length,
+    };
+  }
+}
+
+// Export storage implementation depending on DATABASE_URL presence
+let storageImpl: IStorage;
+if (process.env.DATABASE_URL) {
+  // dynamically require db so that projects without DATABASE_URL don't crash on import
+  // eslint-disable-next-line @typescript-eslint/no-var-requires
+  db = require("./db").db;
+  storageImpl = new DatabaseStorage();
+} else {
+  storageImpl = new InMemoryStorage();
+}
+
+export const storage = storageImpl;
